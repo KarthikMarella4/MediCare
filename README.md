@@ -1,6 +1,7 @@
 ### MediCare — Your Personal Medical Dashboard 💊
 
-<img width="1871" height="1080" alt="MediCare" src="https://github.com/user-attachments/assets/60f2328b-b7e3-4fc2-9d14-ab9dbff808eb" />
+ src="<img width="947" height="475" alt="Screenshot 2026-12-22 225921" src="https://github.com/user-attachments/assets/2e768420-07ab-4aee-83a9-20deab92a1a7" />
+" />
 
 
 <p align="center">
