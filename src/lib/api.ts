@@ -137,7 +137,7 @@ export async function scanPrescription(file: File): Promise<ExtractedMedicine[]>
     const imagePart = { inlineData: { data: base64, mimeType } };
     let result;
     let lastError;
-    const modelsToTry = ['gemini-3.8-flash', 'gemini-2.5-flash', 'gemini-flash-latest'];
+    const modelsToTry = ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-flash-latest'];
 
     for (const modelName of modelsToTry) {
       try {
@@ -196,7 +196,7 @@ export async function explainMedicine(medicineName: string, uses?: string): Prom
     const prompt = `You are a pharmacist. For the medicine "${medicineName}"${uses ? ` (used for: ${uses})` : ''}, write EXACTLY 2 short simple sentences for a patient: (1) what it treats and how it works, (2) key instructions like food timing or important side effects. No bullet points. Plain text only. End with: "Follow your doctor's instructions."`;
     let result;
     let lastError;
-    const modelsToTry = ['gemini-3.8-flash', 'gemini-2.5-flash', 'gemini-flash-latest', 'gemini-pro-latest'];
+    const modelsToTry = ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-flash-latest', 'gemini-pro-latest'];
 
     for (const modelName of modelsToTry) {
       try {
