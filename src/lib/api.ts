@@ -44,31 +44,30 @@ function getMimeType(file: File): string {
 }
 
 async function callNetlifyProxy(payload: Record<string, unknown>): Promise<string | null> {
-  try {
-    const res = await fetch('/.netlify/functions/gemini', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
+  const res = await fetch('/.netlify/functions/gemini', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
 
-    // If running under plain `vite dev` without Netlify CLI, the route returns 404 or HTML
-    const contentType = res.headers.get('content-type') || '';
-    if (res.status === 404 || !contentType.includes('application/json')) {
-      return null;
-    }
+  const contentType = res.headers.get('content-type') || '';
 
-    const data = await res.json();
-    if (!res.ok) {
-      throw new Error(data.error || 'Server error while calling Gemini.');
-    }
-    return data.text || '';
-  } catch (err: any) {
-    // Only fall back to local key when proxy is unreachable in dev
-    if (err instanceof TypeError && localGenAI) {
-      return null;
-    }
-    throw err;
+  // Plain local `vite dev` doesn't serve Netlify Functions — fall back to local key if present
+  if ((res.status === 404 || !contentType.includes('application/json')) && localGenAI) {
+    return null;
   }
+
+  if (!contentType.includes('application/json')) {
+    throw new Error(
+      `Serverless function unavailable (HTTP ${res.status}). Check Netlify Deploys → Functions logs to verify "gemini" is deployed.`
+    );
+  }
+
+  const data = await res.json();
+  if (!res.ok) {
+    throw new Error(data.error || `Server error (HTTP ${res.status}) while calling Gemini.`);
+  }
+  return data.text || '';
 }
 
 export async function scanPrescription(file: File): Promise<ExtractedMedicine[]> {
