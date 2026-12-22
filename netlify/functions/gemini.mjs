@@ -51,7 +51,7 @@ export async function handler(event) {
         SCAN_PROMPT,
         { inlineData: { data: payload.base64, mimeType: payload.mimeType } },
       ];
-      modelsToTry = ['gemini-2.5-flash', 'gemini-flash-latest', 'gemini-2.0-flash'];
+      modelsToTry = ['gemini-3.8-flash', 'gemini-2.5-flash', 'gemini-flash-latest'];
     } else if (payload.action === 'explain') {
       const name = String(payload.medicineName || '').trim();
       const uses = payload.uses ? String(payload.uses).trim() : '';
@@ -63,7 +63,7 @@ export async function handler(event) {
         };
       }
       content = `You are a pharmacist. For the medicine "${name}"${uses ? ` (used for: ${uses})` : ''}, write EXACTLY 2 short simple sentences for a patient: (1) what it treats and how it works, (2) key instructions like food timing or important side effects. No bullet points. Plain text only. End with: "Follow your doctor's instructions."`;
-      modelsToTry = ['gemini-2.5-flash', 'gemini-flash-latest', 'gemini-2.0-flash', 'gemini-pro-latest'];
+      modelsToTry = ['gemini-3.8-flash', 'gemini-2.5-flash', 'gemini-flash-latest', 'gemini-pro-latest'];
     } else {
       return {
         statusCode: 400,
