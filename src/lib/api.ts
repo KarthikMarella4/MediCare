@@ -43,6 +43,53 @@ function getMimeType(file: File): string {
   return 'image/jpeg';
 }
 
+const MAX_IMAGE_DIM = 1400;
+
+async function compressImageForUpload(file: File): Promise<{ base64: string; mimeType: string }> {
+  // PDFs cannot be resized via canvas — send as-is
+  if (file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')) {
+    const base64 = await fileToBase64(file);
+    return { base64, mimeType: 'application/pdf' };
+  }
+
+  return new Promise((resolve) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      let { width, height } = img;
+      if (width > MAX_IMAGE_DIM || height > MAX_IMAGE_DIM) {
+        const scale = MAX_IMAGE_DIM / Math.max(width, height);
+        width = Math.round(width * scale);
+        height = Math.round(height * scale);
+      }
+
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        fileToBase64(file).then(base64 => resolve({ base64, mimeType: getMimeType(file) }));
+        return;
+      }
+
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, width, height);
+      ctx.drawImage(img, 0, 0, width, height);
+      const dataUrl = canvas.toDataURL('image/jpeg', 0.82);
+      resolve({
+        base64: dataUrl.split(',')[1],
+        mimeType: 'image/jpeg',
+      });
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      fileToBase64(file).then(base64 => resolve({ base64, mimeType: getMimeType(file) }));
+    };
+    img.src = url;
+  });
+}
+
 async function callNetlifyProxy(payload: Record<string, unknown>): Promise<string | null> {
   const res = await fetch('/.netlify/functions/gemini', {
     method: 'POST',
@@ -55,6 +102,10 @@ async function callNetlifyProxy(payload: Record<string, unknown>): Promise<strin
   // Plain local `vite dev` doesn't serve Netlify Functions — fall back to local key if present
   if ((res.status === 404 || !contentType.includes('application/json')) && localGenAI) {
     return null;
+  }
+
+  if (res.status === 504) {
+    throw new Error('Scan timed out on the server (HTTP 504). Please try again with a smaller or clearer image.');
   }
 
   if (!contentType.includes('application/json')) {
@@ -71,8 +122,7 @@ async function callNetlifyProxy(payload: Record<string, unknown>): Promise<strin
 }
 
 export async function scanPrescription(file: File): Promise<ExtractedMedicine[]> {
-  const base64 = await fileToBase64(file);
-  const mimeType = getMimeType(file);
+  const { base64, mimeType } = await compressImageForUpload(file);
 
   let rawContent = '';
 

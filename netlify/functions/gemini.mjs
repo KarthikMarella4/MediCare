@@ -51,7 +51,7 @@ export async function handler(event) {
         SCAN_PROMPT,
         { inlineData: { data: payload.base64, mimeType: payload.mimeType } },
       ];
-      modelsToTry = ['gemini-3.8-flash', 'gemini-2.5-flash', 'gemini-flash-latest'];
+      modelsToTry = ['gemini-3.8-flash', 'gemini-flash-latest'];
     } else if (payload.action === 'explain') {
       const name = String(payload.medicineName || '').trim();
       const uses = payload.uses ? String(payload.uses).trim() : '';
@@ -63,7 +63,7 @@ export async function handler(event) {
         };
       }
       content = `You are a pharmacist. For the medicine "${name}"${uses ? ` (used for: ${uses})` : ''}, write EXACTLY 2 short simple sentences for a patient: (1) what it treats and how it works, (2) key instructions like food timing or important side effects. No bullet points. Plain text only. End with: "Follow your doctor's instructions."`;
-      modelsToTry = ['gemini-3.8-flash', 'gemini-2.5-flash', 'gemini-flash-latest', 'gemini-pro-latest'];
+      modelsToTry = ['gemini-3.8-flash', 'gemini-flash-latest'];
     } else {
       return {
         statusCode: 400,
@@ -74,9 +74,15 @@ export async function handler(event) {
 
     let result;
     let lastError;
+    const isScan = payload.action === 'scan';
     for (const modelName of modelsToTry) {
       try {
-        const model = genAI.getGenerativeModel({ model: modelName });
+        const model = genAI.getGenerativeModel({
+          model: modelName,
+          generationConfig: isScan
+            ? { responseMimeType: 'application/json', temperature: 0.1 }
+            : { temperature: 0.3 },
+        });
         result = await model.generateContent(content);
         break;
       } catch (err) {
