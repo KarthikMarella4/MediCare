@@ -61,8 +61,7 @@ export async function handler(event) {
         };
       }
       models = [
-        'meta-llama/llama-4-scout-17b-16e-instruct',
-        'meta-llama/llama-4-maverick-17b-128e-instruct',
+        'qwen/qwen3.8-27b',
       ];
       messages = [
         {
@@ -83,7 +82,7 @@ export async function handler(event) {
           body: JSON.stringify({ error: 'Missing medicineName.' }),
         };
       }
-      models = ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant'];
+      models = ['openai/gpt-oss-20b', 'openai/gpt-oss-120b', 'qwen/qwen3.8-27b'];
       messages = [
         {
           role: 'user',
