@@ -6,6 +6,7 @@ import Button from '@/components/ui/Button';
 import Card from '@/components/ui/Card';
 import FileUpload from '@/components/ui/FileUpload';
 import { scanPrescription } from '@/lib/api';
+import { savePrescriptions } from '@/lib/storage';
 import styles from './Upload.module.css';
 
 type ProcessingStep = 'idle' | 'scanning' | 'done' | 'error';
@@ -33,9 +34,7 @@ export default function UploadPage() {
 
       setStep('done');
 
-      sessionStorage.setItem('medicom_new', JSON.stringify(newMedicines));
-      if (oldMedicines) sessionStorage.setItem('medicom_old', JSON.stringify(oldMedicines));
-      else sessionStorage.removeItem('medicom_old');
+      savePrescriptions(newMedicines, oldMedicines);
 
       const mode = (showOptional && oldFile) ? 'compare' : 'single';
       navigate(`/compare?mode=${mode}`);

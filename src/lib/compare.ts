@@ -1,4 +1,12 @@
-import { ExtractedMedicine, ComparedMedicine, ComparisonStatus } from './types';
+import { ExtractedMedicine, ComparedMedicine } from './types';
+
+function normalizeName(name: string): string {
+  return name.toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
+function normalizeValue(value: string): string {
+  return value.toLowerCase().trim().replace(/\s+/g, ' ');
+}
 
 export function comparePrescriptions(
   oldList: ExtractedMedicine[],
@@ -11,9 +19,11 @@ export function comparePrescriptions(
 
   // Process new list against old list
   for (const newMed of newList) {
-    // Match by name — case-insensitive, trimmed
+    const newNormName = normalizeName(newMed.name);
+
+    // Match by normalized name, skipping already matched old entries
     const oldMed = oldList.find(
-      m => m.name.toLowerCase().trim() === newMed.name.toLowerCase().trim()
+      m => !oldProcessed.has(m.id) && normalizeName(m.name) === newNormName
     );
 
     if (!oldMed) {
@@ -26,15 +36,15 @@ export function comparePrescriptions(
       const changes: ComparedMedicine['changes'] = {};
       let isModified = false;
 
-      if (oldMed.dosage.toLowerCase().trim() !== newMed.dosage.toLowerCase().trim()) {
+      if (normalizeValue(oldMed.dosage) !== normalizeValue(newMed.dosage)) {
         changes.dosage = { old: oldMed.dosage, new: newMed.dosage };
         isModified = true;
       }
-      if (oldMed.timing.toLowerCase().trim() !== newMed.timing.toLowerCase().trim()) {
+      if (normalizeValue(oldMed.timing) !== normalizeValue(newMed.timing)) {
         changes.timing = { old: oldMed.timing, new: newMed.timing };
         isModified = true;
       }
-      if (oldMed.foodInstruction.toLowerCase().trim() !== newMed.foodInstruction.toLowerCase().trim()) {
+      if (normalizeValue(oldMed.foodInstruction) !== normalizeValue(newMed.foodInstruction)) {
         changes.foodInstruction = { old: oldMed.foodInstruction, new: newMed.foodInstruction };
         isModified = true;
       }

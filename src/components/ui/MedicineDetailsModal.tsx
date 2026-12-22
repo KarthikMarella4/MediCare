@@ -37,7 +37,7 @@ export default function MedicineDetailsModal({ medicine, onClose }: MedicineDeta
   return (
     <AnimatePresence>
       <div className={styles.overlay} onClick={onClose}>
-        <motion.div 
+        <motion.div
           className={styles.modal}
           initial={{ opacity: 0, scale: 0.95, y: 20 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
@@ -51,18 +51,18 @@ export default function MedicineDetailsModal({ medicine, onClose }: MedicineDeta
               <FiX />
             </button>
           </div>
-          
+
           <div className={styles.content}>
             <div className={styles.detailGroup}>
               <div className={styles.label}>Dosage</div>
               <div className={styles.value}>{medicine.dosage}</div>
             </div>
-            
+
             <div className={styles.detailGroup}>
               <div className={styles.label}>Timing</div>
               <div className={styles.value}>{medicine.timing}</div>
             </div>
-            
+
             <div className={styles.detailGroup}>
               <div className={styles.label}>Instructions</div>
               <div className={styles.value}>{medicine.foodInstruction}</div>
@@ -75,7 +75,7 @@ export default function MedicineDetailsModal({ medicine, onClose }: MedicineDeta
 
             <div className={styles.aiExplanationBox}>
               <div className={styles.aiHeader}>
-                <span className={styles.aiSparkle}>✨</span> 
+                <span className={styles.aiSparkle}>✨</span>
                 <strong>AI Explanation</strong>
               </div>
               {isLoading ? (
@@ -85,7 +85,7 @@ export default function MedicineDetailsModal({ medicine, onClose }: MedicineDeta
               ) : error ? (
                 <p className={styles.aiText} style={{ color: 'var(--status-removed)' }}>{error}</p>
               ) : (
-                <motion.p  
+                <motion.p
                   className={styles.aiText}
                   initial={{ opacity: 0 }}
                   animate={{ opacity: 1 }}

@@ -126,7 +126,9 @@
 }
 
 @keyframes spin {
-  to { transform: rotate(360deg); }
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 @media (max-width: 768px) {
@@ -134,13 +136,16 @@
     width: 95%;
     max-height: 90vh;
   }
+
   .content {
     padding: 1.5rem;
   }
+
   .detailItem {
     flex-direction: column;
     gap: 0.25rem;
   }
+
   .label {
     width: auto;
   }
@@ -164,8 +169,18 @@
 }
 
 @keyframes dotPulse {
-  0%, 80%, 100% { transform: scale(0.7); opacity: 0.4; }
-  40% { transform: scale(1); opacity: 1; }
+
+  0%,
+  80%,
+  100% {
+    transform: scale(0.7);
+    opacity: 0.4;
+  }
+
+  40% {
+    transform: scale(1);
+    opacity: 1;
+  }
 }
 
 .footer {

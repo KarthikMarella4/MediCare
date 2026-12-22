@@ -1,4 +1,5 @@
 import { ComparedMedicine } from '@/lib/types';
+import MedicineTypeIcon from './MedicineTypeIcon';
 import { FiEdit2, FiTrash2, FiClock, FiSun, FiMoon, FiCloudRain, FiZap } from 'react-icons/fi';
 import styles from './MedicineCard.module.css';
 
@@ -55,10 +56,10 @@ export default function MedicineCard({ medicine, onClick, onEdit, onDelete, show
       <div className={styles.header}>
         <div className={styles.nameGroup}>
           <div className={`${styles.medicineAvatar} ${getStatusClass()}`}>
-            {medicine.name.charAt(0).toUpperCase()}
+            <MedicineTypeIcon medicine={medicine} size={22} />
           </div>
-          <div>
-            <h3 className={styles.name}>{medicine.name}</h3>
+          <div className={styles.nameTextWrap}>
+            <h3 className={styles.name} title={medicine.name}>{medicine.name}</h3>
             <p className={styles.usesInline}>{medicine.uses}</p>
           </div>
         </div>
@@ -102,7 +103,10 @@ export default function MedicineCard({ medicine, onClick, onEdit, onDelete, show
               <span className={styles.chipNew}>{medicine.changes.dosage.new}</span>
             </>
           ) : (
-            <>💊 {medicine.dosage}</>
+            <>
+              <MedicineTypeIcon medicine={medicine} size={15} />
+              {medicine.dosage}
+            </>
           )}
         </span>
 
@@ -133,6 +137,14 @@ export default function MedicineCard({ medicine, onClick, onEdit, onDelete, show
           )}
         </span>
       </div>
+
+      {/* Side effects */}
+      {medicine.sideEffects && (
+        <div className={styles.sideEffectsRow}>
+          <span className={styles.sideEffectsLabel}>Possible Side Effects</span>
+          <p className={styles.sideEffectsText}>{medicine.sideEffects}</p>
+        </div>
+      )}
 
       {/* Click hint */}
       {onClick && (

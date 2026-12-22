@@ -1,16 +1,15 @@
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import { ExtractedMedicine } from './types';
 
-// Initialize Gemini with Vite env variables
-const apiKey = import.meta.env.VITE_GEMINI_API_KEY || '';
-const genAI = new GoogleGenerativeAI(apiKey);
+// Optional local-dev fallback (in production on Netlify, calls go through /.netlify/functions/gemini)
+const localApiKey = import.meta.env.VITE_GEMINI_API_KEY || '';
+const localGenAI = localApiKey ? new GoogleGenerativeAI(localApiKey) : null;
 
-
-const PROMPT = `You are a highly skilled pharmacist and medical OCR assistant. Carefully examine this prescription image.
-Extract EVERY medicine, tablet, capsule, syrup, or drug listed — including those with complex or handwritten names.
+const PROMPT = `You are a highly skilled pharmacist and medical OCR assistant. Carefully examine this prescription image or PDF.
+Extract EVERY medicine, tablet, capsule, syrup, injection, ointment, drops, or drug listed — including those with complex or handwritten names.
 
 For EACH medicine found, return these fields:
-- name: The full medicine/drug name as written
+- name: The full medicine/drug name as written (keep prefix like Tab., Syr., Inj., Oint., Drops if visible)
 - dosage: Amount per dose (e.g. "500mg", "10mg", "1 tablet", "5ml") — use "Unknown" if not visible
 - timing: Exactly one of: "Morning", "Afternoon", "Night", "Multiple", "Unknown"
   (use "Multiple" if taken at more than one time of day)
@@ -19,42 +18,84 @@ For EACH medicine found, return these fields:
 - sideEffects: One short sentence listing 2-3 common side effects (e.g. "May cause nausea, dizziness, or dry mouth.")
 
 Return ONLY a raw JSON array. No explanation, no markdown, no code blocks, no labels.
-Example output:
-[{"name":"Metformin","dosage":"500mg","timing":"Morning","foodInstruction":"After Food","uses":"Type 2 diabetes control","sideEffects":"May cause nausea, stomach upset, or diarrhea."}]
 If you find NO medicines, return: []`;
 
+function fileToBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = typeof reader.result === 'string' ? reader.result : '';
+      const base64 = result.includes(',') ? result.split(',')[1] : result;
+      resolve(base64);
+    };
+    reader.onerror = () => reject(new Error('Failed to read the uploaded file.'));
+    reader.readAsDataURL(file);
+  });
+}
+
+function getMimeType(file: File): string {
+  if (file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')) {
+    return 'application/pdf';
+  }
+  if (file.type?.startsWith('image/')) {
+    return file.type;
+  }
+  return 'image/jpeg';
+}
+
+async function callNetlifyProxy(payload: Record<string, unknown>): Promise<string | null> {
+  try {
+    const res = await fetch('/.netlify/functions/gemini', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+
+    // If running under plain `vite dev` without Netlify CLI, the route returns 404 or HTML
+    const contentType = res.headers.get('content-type') || '';
+    if (res.status === 404 || !contentType.includes('application/json')) {
+      return null;
+    }
+
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data.error || 'Server error while calling Gemini.');
+    }
+    return data.text || '';
+  } catch (err: any) {
+    // Only fall back to local key when proxy is unreachable in dev
+    if (err instanceof TypeError && localGenAI) {
+      return null;
+    }
+    throw err;
+  }
+}
 
 export async function scanPrescription(file: File): Promise<ExtractedMedicine[]> {
-  if (!apiKey) {
-    throw new Error('No Gemini API key provided. Please set VITE_GEMINI_API_KEY in your .env.local file.');
-  }
+  const base64 = await fileToBase64(file);
+  const mimeType = getMimeType(file);
 
-  const arrayBuffer = await file.arrayBuffer();
-  // ArrayBuffer to Base64
-  const base64 = btoa(
-    new Uint8Array(arrayBuffer)
-      .reduce((data, byte) => data + String.fromCharCode(byte), '')
-  );
-  const mimeType = file.type?.startsWith('image/') ? file.type : 'image/jpeg';
+  let rawContent = '';
 
-  try {
-    const imagePart = {
-      inlineData: {
-        data: base64,
-        mimeType: mimeType
-      }
-    };
+  const proxyText = await callNetlifyProxy({ action: 'scan', base64, mimeType });
+  if (proxyText !== null) {
+    rawContent = proxyText.trim();
+  } else {
+    if (!localGenAI) {
+      throw new Error('No Gemini API key configured. Set GEMINI_API_KEY in Netlify (or VITE_GEMINI_API_KEY in .env.local for local dev).');
+    }
 
+    const imagePart = { inlineData: { data: base64, mimeType } };
     let result;
     let lastError;
     const modelsToTry = ['gemini-2.5-flash', 'gemini-flash-latest', 'gemini-2.0-flash'];
-    
+
     for (const modelName of modelsToTry) {
       try {
         console.log(`[Scan] Trying model: ${modelName}`);
-        const model = genAI.getGenerativeModel({ model: modelName });
+        const model = localGenAI.getGenerativeModel({ model: modelName });
         result = await model.generateContent([PROMPT, imagePart]);
-        break; // Success
+        break;
       } catch (err: any) {
         lastError = err;
         console.warn(`[Scan] Model ${modelName} failed:`, err.message);
@@ -65,51 +106,52 @@ export async function scanPrescription(file: File): Promise<ExtractedMedicine[]>
       throw lastError;
     }
     const response = await result.response;
-    const rawContent = response.text().trim();
-    
-    // Clean markdown if Gemini included it
-    const cleaned = rawContent.replace(/```json\s*/gi, '').replace(/```\s*/gi, '').trim();
+    rawContent = response.text().trim();
+  }
 
-    const jsonMatch = cleaned.match(/\[[\s\S]*\]/);
-    if (jsonMatch) {
-      const parsed = JSON.parse(jsonMatch[0]);
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        return parsed.map((m: any, i: number) => ({
-          id: `scan-${i}`,
-          name: m.name || 'Unknown',
-          dosage: m.dosage || 'Unknown',
-          timing: m.timing || 'Unknown',
-          foodInstruction: m.foodInstruction || 'Unknown',
-          uses: m.uses || 'General use',
-          sideEffects: m.sideEffects || undefined,
-        }));
+  // Clean markdown if Gemini included it
+  const cleaned = rawContent.replace(/```json\s*/gi, '').replace(/```\s*/gi, '').trim();
+  const jsonMatch = cleaned.match(/\[[\s\S]*\]/);
+  if (jsonMatch) {
+    const parsed = JSON.parse(jsonMatch[0]);
+    if (Array.isArray(parsed)) {
+      if (parsed.length === 0) {
+        throw new Error('No medicines were detected in this prescription. Please try uploading a clearer image or PDF.');
       }
+      return parsed.map((m: any, i: number) => ({
+        id: `scan-${Date.now()}-${i}`,
+        name: m.name || 'Unknown',
+        dosage: m.dosage || 'Unknown',
+        timing: m.timing || 'Unknown',
+        foodInstruction: m.foodInstruction || 'Unknown',
+        uses: m.uses || 'General use',
+        sideEffects: m.sideEffects || undefined,
+      }));
     }
-  } catch (error: any) {
-    console.error('[Scan] Gemini API Error:', error);
-    throw new Error(error.message || 'Failed to extract medicines using Gemini');
   }
 
   throw new Error('Failed to extract medicines properly. Please try uploading a clearer image.');
 }
 
 export async function explainMedicine(medicineName: string, uses?: string): Promise<string> {
-  if (!apiKey) {
-    throw new Error('No Gemini API key provided. Please set VITE_GEMINI_API_KEY in your .env.local file.');
+  const proxyText = await callNetlifyProxy({ action: 'explain', medicineName, uses });
+  if (proxyText !== null) {
+    return proxyText || 'No explanation available.';
+  }
+
+  if (!localGenAI) {
+    throw new Error('No Gemini API key configured. Set GEMINI_API_KEY in Netlify (or VITE_GEMINI_API_KEY in .env.local for local dev).');
   }
 
   try {
     const prompt = `You are a pharmacist. For the medicine "${medicineName}"${uses ? ` (used for: ${uses})` : ''}, write EXACTLY 2 short simple sentences for a patient: (1) what it treats and how it works, (2) key instructions like food timing or important side effects. No bullet points. Plain text only. End with: "Follow your doctor's instructions."`;
-
-
-    
     let result;
     let lastError;
     const modelsToTry = ['gemini-2.5-flash', 'gemini-flash-latest', 'gemini-2.0-flash', 'gemini-pro-latest'];
-    
+
     for (const modelName of modelsToTry) {
       try {
-        const model = genAI.getGenerativeModel({ model: modelName });
+        const model = localGenAI.getGenerativeModel({ model: modelName });
         result = await model.generateContent(prompt);
         break;
       } catch (err: any) {

@@ -1,5 +1,6 @@
 import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
 import Navbar from '@/components/Navbar';
+import InstallAppBanner from '@/components/ui/InstallAppBanner';
 import Home from '@/pages/Home';
 import Upload from '@/pages/Upload';
 import Compare from '@/pages/Compare';
@@ -9,6 +10,7 @@ function App() {
   return (
     <Router>
       <Navbar />
+      <InstallAppBanner />
       <main>
         <Routes>
           <Route path="/" element={<Home />} />

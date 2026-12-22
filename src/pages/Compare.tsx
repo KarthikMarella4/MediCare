@@ -1,93 +1,98 @@
 import { useEffect, useState, Suspense } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion } from 'framer-motion';
+import { FiPlus } from 'react-icons/fi';
 import Button from '@/components/ui/Button';
 import Card from '@/components/ui/Card';
 import MedicineList from '@/components/ui/MedicineList';
 import EditMedicineModal from '@/components/ui/EditMedicineModal';
 import MedicineDetailsModal from '@/components/ui/MedicineDetailsModal';
-import { ComparedMedicine, ComparisonStatus, ExtractedMedicine } from '@/lib/types';
+import { ComparedMedicine, ComparisonStatus } from '@/lib/types';
 import { comparePrescriptions } from '@/lib/compare';
+import {
+  clearPrescriptions,
+  loadNewPrescriptions,
+  loadOldPrescriptions,
+  savePrescriptions,
+} from '@/lib/storage';
 import styles from './Compare.module.css';
 
-// Mock data generator removed per user request
+type FilterOption = 'All' | ComparisonStatus;
 
 function CompareContent() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const mode = searchParams.get('mode') || 'single'; // Default to single if not specified
+  const mode = searchParams.get('mode') || 'single';
 
   const [medicines, setMedicines] = useState<ComparedMedicine[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
   const [selectedMedicine, setSelectedMedicine] = useState<ComparedMedicine | null>(null);
   const [editingMedicine, setEditingMedicine] = useState<ComparedMedicine | null>(null);
+  const [isAdding, setIsAdding] = useState(false);
+  const [activeFilter, setActiveFilter] = useState<FilterOption>('All');
+
+  const persistActiveMedicines = (updatedList: ComparedMedicine[]) => {
+    const activeOnly = updatedList.filter(m => m.status !== 'Removed');
+    savePrescriptions(activeOnly);
+  };
 
   const handleEditSave = (updated: ComparedMedicine) => {
     const updatedMedicines = medicines.map(m => m.id === updated.id ? updated : m);
     setMedicines(updatedMedicines);
-    sessionStorage.setItem('medicom_new', JSON.stringify(updatedMedicines));
+    persistActiveMedicines(updatedMedicines);
     setEditingMedicine(null);
+  };
+
+  const handleAddSave = (newMed: ComparedMedicine) => {
+    const entry: ComparedMedicine = {
+      ...newMed,
+      id: `manual-${Date.now()}`,
+      status: mode === 'compare' ? 'Added' : 'Unchanged',
+    };
+    const updatedMedicines = [...medicines, entry];
+    setMedicines(updatedMedicines);
+    persistActiveMedicines(updatedMedicines);
+    setIsAdding(false);
   };
 
   const handleDelete = (medicine: ComparedMedicine) => {
     const updatedMedicines = medicines.filter(m => m.id !== medicine.id);
     setMedicines(updatedMedicines);
-    sessionStorage.setItem('medicom_new', JSON.stringify(updatedMedicines));
+    persistActiveMedicines(updatedMedicines);
   };
 
   const handleReset = () => {
-    sessionStorage.removeItem('medicom_new');
-    sessionStorage.removeItem('medicom_old');
+    clearPrescriptions();
     navigate('/upload');
   };
 
   useEffect(() => {
-    // Try to read real data from session storage after upload
-    const timer = setTimeout(() => {
-      let finalMedicines: ComparedMedicine[] = [];
+    const newRaw = loadNewPrescriptions();
+    const oldRaw = loadOldPrescriptions();
 
-      try {
-        const newRaw = sessionStorage.getItem('medicom_new');
-        const oldRaw = sessionStorage.getItem('medicom_old');
+    let finalMedicines: ComparedMedicine[] = [];
 
-        if (newRaw) {
-          // Assign UUIDs if not assigned
-          const newMeds: any[] = JSON.parse(newRaw).map((m: any, i: number) => ({
-            ...m,
-            id: m.id || `new-${i}`,
-          }));
+    if (newRaw.length > 0) {
+      const newMeds = newRaw.map((m, i) => ({
+        ...m,
+        id: m.id || `new-${i}`,
+      }));
 
-          if (mode === 'compare' && oldRaw) {
-            const oldMeds: any[] = JSON.parse(oldRaw).map((m: any, i: number) => ({
-              ...m,
-              id: m.id || `old-${i}`,
-            }));
-            finalMedicines = comparePrescriptions(oldMeds, newMeds);
-          } else {
-            finalMedicines = newMeds.map(m => ({
-              ...m,
-              status: 'Unchanged' as ComparisonStatus
-            }));
-          }
-        }
-      } catch (e) {
-        console.error('Failed to parse session storage data', e);
+      if (mode === 'compare' && oldRaw.length > 0) {
+        const oldMeds = oldRaw.map((m, i) => ({
+          ...m,
+          id: m.id || `old-${i}`,
+        }));
+        finalMedicines = comparePrescriptions(oldMeds, newMeds);
+      } else {
+        finalMedicines = newMeds.map(m => ({
+          ...m,
+          status: 'Unchanged' as ComparisonStatus
+        }));
       }
+    }
 
-      setMedicines(finalMedicines);
-      setIsLoading(false);
-    }, 500);
-
-    return () => clearTimeout(timer);
+    setMedicines(finalMedicines);
   }, [mode]);
-
-  if (isLoading) {
-    return (
-      <div className={styles.page} style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '60vh' }}>
-        <p style={{ fontSize: '1.25rem', color: 'var(--text-muted)' }}>Analyzing prescriptions...</p>
-      </div>
-    );
-  }
 
   // Filter medicines by status
   const added = medicines.filter(m => m.status === 'Added');
@@ -125,36 +130,54 @@ function CompareContent() {
           className={styles.actions}
           initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }}
         >
+          <Button variant="outline" onClick={() => setIsAdding(true)}>
+            <FiPlus style={{ marginRight: '6px' }} /> Add Medicine
+          </Button>
           <Button variant="outline" onClick={() => navigate('/upload')}>Edit Uploads</Button>
-          <Button onClick={() => navigate('/schedule')}>Generate Schedule</Button>
+          <Button onClick={() => navigate(`/schedule?mode=${mode}`)}>Generate Schedule</Button>
           <Button variant="outline" onClick={handleReset}>Reset</Button>
         </motion.div>
       </div>
 
       {mode === 'compare' && (
-        <motion.div
-          className={styles.summaryCards}
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.1 }}
-        >
-          <Card className={styles.summaryCard}>
-            <div className={styles.summaryValue} style={{ color: 'var(--status-added)' }}>{added.length}</div>
-            <div className={styles.summaryLabel}>Newly Added</div>
-          </Card>
-          <Card className={styles.summaryCard}>
-            <div className={styles.summaryValue} style={{ color: 'var(--status-removed)' }}>{removed.length}</div>
-            <div className={styles.summaryLabel}>Removed</div>
-          </Card>
-          <Card className={styles.summaryCard}>
-            <div className={styles.summaryValue} style={{ color: 'var(--status-modified)' }}>{modified.length}</div>
-            <div className={styles.summaryLabel}>Modified</div>
-          </Card>
-          <Card className={styles.summaryCard}>
-            <div className={styles.summaryValue} style={{ color: 'var(--status-unchanged)' }}>{unchanged.length}</div>
-            <div className={styles.summaryLabel}>Unchanged</div>
-          </Card>
-        </motion.div>
+        <>
+          <motion.div
+            className={styles.summaryCards}
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.1 }}
+          >
+            <Card className={styles.summaryCard}>
+              <div className={styles.summaryValue} style={{ color: 'var(--status-added)' }}>{added.length}</div>
+              <div className={styles.summaryLabel}>Newly Added</div>
+            </Card>
+            <Card className={styles.summaryCard}>
+              <div className={styles.summaryValue} style={{ color: 'var(--status-removed)' }}>{removed.length}</div>
+              <div className={styles.summaryLabel}>Removed</div>
+            </Card>
+            <Card className={styles.summaryCard}>
+              <div className={styles.summaryValue} style={{ color: 'var(--status-modified)' }}>{modified.length}</div>
+              <div className={styles.summaryLabel}>Modified</div>
+            </Card>
+            <Card className={styles.summaryCard}>
+              <div className={styles.summaryValue} style={{ color: 'var(--status-unchanged)' }}>{unchanged.length}</div>
+              <div className={styles.summaryLabel}>Unchanged</div>
+            </Card>
+          </motion.div>
+
+          <div className={styles.filterBar}>
+            {(['All', 'Added', 'Modified', 'Removed', 'Unchanged'] as FilterOption[]).map((filter) => (
+              <button
+                key={filter}
+                type="button"
+                className={`${styles.filterChip} ${activeFilter === filter ? styles.filterChipActive : ''}`}
+                onClick={() => setActiveFilter(filter)}
+              >
+                {filter}
+              </button>
+            ))}
+          </div>
+        </>
       )}
 
       <motion.div
@@ -165,10 +188,18 @@ function CompareContent() {
       >
         {mode === 'compare' ? (
           <>
-            <MedicineList title="Added Medicines" medicines={added} onMedicineClick={setSelectedMedicine} />
-            <MedicineList title="Modified Medicines" medicines={modified} onMedicineClick={setSelectedMedicine} />
-            <MedicineList title="Removed Medicines" medicines={removed} onMedicineClick={setSelectedMedicine} />
-            <MedicineList title="Unchanged Medicines" medicines={unchanged} onMedicineClick={setSelectedMedicine} />
+            {(activeFilter === 'All' || activeFilter === 'Added') && (
+              <MedicineList title="Added Medicines" medicines={added} onMedicineClick={setSelectedMedicine} onEdit={setEditingMedicine} onDelete={handleDelete} />
+            )}
+            {(activeFilter === 'All' || activeFilter === 'Modified') && (
+              <MedicineList title="Modified Medicines" medicines={modified} onMedicineClick={setSelectedMedicine} onEdit={setEditingMedicine} onDelete={handleDelete} />
+            )}
+            {(activeFilter === 'All' || activeFilter === 'Removed') && (
+              <MedicineList title="Removed Medicines" medicines={removed} onMedicineClick={setSelectedMedicine} onDelete={handleDelete} />
+            )}
+            {(activeFilter === 'All' || activeFilter === 'Unchanged') && (
+              <MedicineList title="Unchanged Medicines" medicines={unchanged} onMedicineClick={setSelectedMedicine} onEdit={setEditingMedicine} onDelete={handleDelete} />
+            )}
           </>
         ) : (
           <MedicineList
@@ -193,8 +224,27 @@ function CompareContent() {
       {editingMedicine && (
         <EditMedicineModal
           medicine={editingMedicine}
+          mode="edit"
           onClose={() => setEditingMedicine(null)}
           onSave={handleEditSave}
+        />
+      )}
+
+      {/* Add Modal */}
+      {isAdding && (
+        <EditMedicineModal
+          medicine={{
+            id: '',
+            name: '',
+            dosage: '',
+            timing: 'Morning',
+            foodInstruction: 'After Food',
+            uses: '',
+            status: mode === 'compare' ? 'Added' : 'Unchanged',
+          }}
+          mode="add"
+          onClose={() => setIsAdding(false)}
+          onSave={handleAddSave}
         />
       )}
     </div>

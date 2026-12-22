@@ -7,11 +7,12 @@ import styles from './EditMedicineModal.module.css';
 
 interface EditMedicineModalProps {
   medicine: ComparedMedicine;
+  mode?: 'edit' | 'add';
   onClose: () => void;
   onSave: (updatedMedicine: ComparedMedicine) => void;
 }
 
-export default function EditMedicineModal({ medicine, onClose, onSave }: EditMedicineModalProps) {
+export default function EditMedicineModal({ medicine, mode = 'edit', onClose, onSave }: EditMedicineModalProps) {
   const [editedMed, setEditedMed] = useState<ComparedMedicine>({ ...medicine });
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
@@ -20,7 +21,14 @@ export default function EditMedicineModal({ medicine, onClose, onSave }: EditMed
   };
 
   const handleSave = () => {
-    onSave(editedMed);
+    if (!editedMed.name.trim()) return;
+    onSave({
+      ...editedMed,
+      name: editedMed.name.trim(),
+      dosage: editedMed.dosage.trim() || 'Unknown',
+      uses: editedMed.uses.trim() || 'General use',
+      sideEffects: editedMed.sideEffects?.trim() || undefined,
+    });
   };
 
   return (
@@ -34,7 +42,7 @@ export default function EditMedicineModal({ medicine, onClose, onSave }: EditMed
           onClick={(e) => e.stopPropagation()}
         >
           <div className={styles.header}>
-            <h2 className={styles.title}>Edit Medicine</h2>
+            <h2 className={styles.title}>{mode === 'add' ? 'Add Medicine' : 'Edit Medicine'}</h2>
             <button className={styles.closeBtn} onClick={onClose}><FiX /></button>
           </div>
 
@@ -81,7 +89,9 @@ export default function EditMedicineModal({ medicine, onClose, onSave }: EditMed
 
           <div className={styles.footer}>
             <Button variant="outline" onClick={onClose}>Cancel</Button>
-            <Button onClick={handleSave}>Save Changes</Button>
+            <Button onClick={handleSave} disabled={!editedMed.name.trim()}>
+              {mode === 'add' ? 'Add Medicine' : 'Save Changes'}
+            </Button>
           </div>
         </motion.div>
       </div>

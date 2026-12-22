@@ -1,60 +1,110 @@
 import { useEffect, useState, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { FiDownload, FiSun, FiSunset, FiMoon } from 'react-icons/fi';
-// @ts-ignore
-import html2canvas from 'html2canvas';
-// @ts-ignore
-import { jsPDF } from 'jspdf';
+import { FiDownload, FiShare2, FiSun, FiSunset, FiMoon } from 'react-icons/fi';
 import Button from '@/components/ui/Button';
-import { ComparedMedicine, ExtractedMedicine } from '@/lib/types';
+import { ComparedMedicine } from '@/lib/types';
 import { generateSchedule, ScheduleItem } from '@/lib/schedule';
+import MedicineTypeIcon from '@/components/ui/MedicineTypeIcon';
+import { loadNewPrescriptions } from '@/lib/storage';
 import styles from './Schedule.module.css';
-
-// Mock data generator removed per user request
 
 export default function SchedulePage() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const mode = searchParams.get('mode') || 'single';
   const scheduleRef = useRef<HTMLDivElement>(null);
   const [schedule, setSchedule] = useState<ScheduleItem[]>([]);
   const [isExporting, setIsExporting] = useState(false);
+  const [shareFeedback, setShareFeedback] = useState('');
 
   useEffect(() => {
-    // Read real session data from the upload flow
-    try {
-      const newRaw = sessionStorage.getItem('medicom_new');
-      if (newRaw) {
-        const meds: ComparedMedicine[] = JSON.parse(newRaw);
-        const generated = generateSchedule(meds);
-        setSchedule(generated);
-      } else {
-        // No session data found; handle gracefully without mock data
-        setSchedule([]);
-      }
-    } catch (e) {
-      console.error('Failed to parse scheduled medicines from session storage', e);
+    const saved = loadNewPrescriptions();
+    if (saved.length > 0) {
+      const meds: ComparedMedicine[] = saved.map(m => ({
+        ...m,
+        status: (m as ComparedMedicine).status || 'Unchanged',
+      }));
+      setSchedule(generateSchedule(meds));
+    } else {
       setSchedule([]);
     }
   }, []);
 
+  const buildScheduleText = () => {
+    const lines: string[] = [
+      `MediCare — Daily Prescription Schedule (${new Date().toLocaleDateString()})`,
+      '',
+    ];
+    schedule.forEach(period => {
+      const hasMeds = period.beforeFood.length > 0 || period.afterFood.length > 0 || period.anytime.length > 0;
+      if (!hasMeds) return;
+      lines.push(`*${period.timeOfDay}* (${getTimeLabel(period.timeOfDay)})`);
+      const sections: [string, ComparedMedicine[]][] = [
+        ['Before Food', period.beforeFood],
+        ['After Food', period.afterFood],
+        ['Anytime', period.anytime],
+      ];
+      sections.forEach(([label, meds]) => {
+        if (meds.length === 0) return;
+        lines.push(`  ${label}:`);
+        meds.forEach(m => lines.push(`    • ${m.name} — ${m.dosage}`));
+      });
+      lines.push('');
+    });
+    lines.push("Follow your doctor's instructions.");
+    return lines.join('\n');
+  };
+
+  const handleShare = async () => {
+    const text = buildScheduleText();
+    if (navigator.share) {
+      try {
+        await navigator.share({
+          title: 'MediCare Daily Schedule',
+          text,
+        });
+        return;
+      } catch (err: any) {
+        if (err?.name === 'AbortError') return;
+      }
+    }
+
+    // Fallback: copy to clipboard and offer WhatsApp share on desktop
+    try {
+      await navigator.clipboard.writeText(text);
+      setShareFeedback('Copied!');
+      setTimeout(() => setShareFeedback(''), 2500);
+    } catch {
+      const waUrl = `https://wa.me/?text=${encodeURIComponent(text)}`;
+      window.open(waUrl, '_blank', 'noopener,noreferrer');
+    }
+  };
+
   const exportPDF = async () => {
     if (!scheduleRef.current) return;
     setIsExporting(true);
-    
+
     try {
+      const [{ default: html2canvas }, { jsPDF }] = await Promise.all([
+        import('html2canvas'),
+        import('jspdf'),
+      ]);
+
       const canvas = await html2canvas(scheduleRef.current, {
         scale: 2,
         useCORS: true,
-        logging: false
+        logging: false,
+        backgroundColor: '#ffffff'
       });
-      
+
       const imgData = canvas.toDataURL('image/png');
       const pdf = new jsPDF({
         orientation: 'portrait',
         unit: 'px',
         format: [canvas.width, canvas.height]
       });
-      
+
       pdf.addImage(imgData, 'PNG', 0, 0, canvas.width, canvas.height);
       const dateStr = new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }).replace(/ /g, '-');
       pdf.save(`MediCare-Schedule-${dateStr}.pdf`);
@@ -104,9 +154,14 @@ export default function SchedulePage() {
         <div className={styles.medList}>
           {meds.map((med) => (
             <div key={med.id} className={styles.medItem}>
-              <div>
-                <div className={styles.medName}>{med.name}</div>
-                <div className={styles.medUses}>{med.uses}</div>
+              <div className={styles.medInfo}>
+                <span className={styles.medTypeIcon}>
+                  <MedicineTypeIcon medicine={med} size={20} />
+                </span>
+                <div>
+                  <div className={styles.medName}>{med.name}</div>
+                  <div className={styles.medUses}>{med.uses}</div>
+                </div>
               </div>
               <div className={styles.medDose}>{med.dosage}</div>
             </div>
@@ -123,28 +178,36 @@ export default function SchedulePage() {
           <h1 className={styles.title}>Daily Timetable</h1>
           <p className={styles.subtitle}>Your smart schedule for active prescriptions.</p>
         </motion.div>
-        
-        <motion.div 
+
+        <motion.div
           className={styles.actions}
           initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }}
         >
-          <Button variant="outline" onClick={() => navigate('/compare')}>Back to Analysis</Button>
+          <Button variant="outline" onClick={() => navigate(`/compare?mode=${mode}`)}>Back to Analysis</Button>
+          <Button variant="outline" onClick={handleShare}>
+            <FiShare2 style={{ marginRight: '8px' }} /> {shareFeedback || 'Share'}
+          </Button>
           <Button onClick={exportPDF} disabled={isExporting}>
             {isExporting ? 'Exporting...' : <><FiDownload style={{ marginRight: '8px' }} /> Export to PDF</>}
           </Button>
         </motion.div>
       </div>
 
-      <motion.div 
+      <motion.div
         ref={scheduleRef}
         className={styles.scheduleContainer}
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ delay: 0.1 }}
       >
-        <div style={{ paddingBottom: '1rem', borderBottom: '2px dashed #E2E8F0', marginBottom: '1rem' }}>
-          <h2 style={{ fontSize: '1.5rem', fontWeight: 800, color: 'var(--primary)' }}>MediCare</h2>
-          <p style={{ color: 'var(--text-muted)' }}>Daily Prescription Schedule • {new Date().toLocaleDateString()}</p>
+        <div className={styles.brandHeader}>
+          <img src="/logo.png" alt="MediCare logo" className={styles.brandLogo} />
+          <div>
+            <h2 style={{ fontSize: '1.5rem', fontWeight: 800, color: '#1e3884', margin: 0 }}>
+              Medi<span style={{ color: '#00a292' }}>Care</span>
+            </h2>
+            <p style={{ color: 'var(--text-muted)', margin: 0 }}>Daily Prescription Schedule • {new Date().toLocaleDateString()}</p>
+          </div>
         </div>
 
         {schedule.map((period) => {
